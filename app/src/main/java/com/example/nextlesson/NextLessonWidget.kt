@@ -36,68 +36,42 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 
-private data class Lesson(
-    val subject: String,
-    val room: String,
-    val start: LocalTime,
-    val end: LocalTime
-)
-
-private fun t(hour: Int, minute: Int) = LocalTime.of(hour, minute)
-
-private val schedule: Map<DayOfWeek, List<Lesson>> = mapOf(
-    DayOfWeek.MONDAY to listOf(
-        Lesson("Математика", "101", t(8, 30), t(9, 15)),
-        Lesson("Физика", "205", t(9, 25), t(10, 10)),
-        Lesson("История", "310", t(10, 30), t(11, 15))
-    ),
-    DayOfWeek.TUESDAY to listOf(
-        Lesson("Информатика", "112", t(8, 30), t(9, 15)),
-        Lesson("Литература", "214", t(9, 25), t(10, 10))
-    ),
-    DayOfWeek.WEDNESDAY to listOf(
-        Lesson("Химия", "306", t(8, 30), t(9, 15)),
-        Lesson("Алгебра", "101", t(9, 25), t(10, 10))
-    ),
-    DayOfWeek.THURSDAY to listOf(
-        Lesson("Английский", "220", t(8, 30), t(9, 15))
-    ),
-    DayOfWeek.FRIDAY to listOf(
-        Lesson("Физкультура", "Зал", t(8, 30), t(9, 15))
-    )
-)
-
 private data class LessonState(
     val current: Lesson?,
     val next: Lesson?,
-    val nextDayLabel: String?,
+    val nextDay: DayOfWeek?,
     val number: Int?,
     val minutesUntil: Long?
 )
 
-private fun computeState(now: LocalDateTime = LocalDateTime.now()): LessonState {
+private fun computeState(
+    schedule: Map<DayOfWeek, List<Lesson>>,
+    now: LocalDateTime = LocalDateTime.now()
+): LessonState {
     val today = schedule[now.dayOfWeek].orEmpty()
     val time = now.toLocalTime()
     val current = today.firstOrNull { !time.isBefore(it.start) && time.isBefore(it.end) }
 
-    val index = today.indexOfFirst { it.start.isAfter(time) }
+    val sortedToday = today.sortedBy { it.start }
+    val index = sortedToday.indexOfFirst { it.start.isAfter(time) }
     var next: Lesson? = null
     var number: Int? = null
-    var label: String? = null
+    var nextDay: DayOfWeek? = null
     var nextDateTime: LocalDateTime? = null
 
     if (index >= 0) {
-        next = today[index]
+        next = sortedToday[index]
         number = index + 1
+        nextDay = now.dayOfWeek
         nextDateTime = LocalDateTime.of(now.toLocalDate(), next.start)
     } else {
         for (offset in 1..7L) {
             val date = now.toLocalDate().plusDays(offset)
-            val lessons = schedule[date.dayOfWeek].orEmpty()
+            val lessons = schedule[date.dayOfWeek].orEmpty().sortedBy { it.start }
             if (lessons.isNotEmpty()) {
                 next = lessons.first()
                 number = 1
-                label = if (offset == 1L) "ЗАВТРА" else date.dayOfWeek.shortName()
+                nextDay = date.dayOfWeek
                 nextDateTime = LocalDateTime.of(date, next.start)
                 break
             }
@@ -108,25 +82,26 @@ private fun computeState(now: LocalDateTime = LocalDateTime.now()): LessonState 
         maxOf(0L, (Duration.between(now, it).seconds + 59) / 60)
     }
 
-    return LessonState(current, next, label, number, minutes)
+    return LessonState(current, next, nextDay, number, minutes)
 }
 
-private fun DayOfWeek.shortName(): String = when (this) {
-    DayOfWeek.MONDAY -> "ПН"
-    DayOfWeek.TUESDAY -> "ВТ"
-    DayOfWeek.WEDNESDAY -> "СР"
-    DayOfWeek.THURSDAY -> "ЧТ"
-    DayOfWeek.FRIDAY -> "ПТ"
-    DayOfWeek.SATURDAY -> "СБ"
-    DayOfWeek.SUNDAY -> "ВС"
+private fun DayOfWeek.fullName(): String = when (this) {
+    DayOfWeek.MONDAY -> "Понедельник"
+    DayOfWeek.TUESDAY -> "Вторник"
+    DayOfWeek.WEDNESDAY -> "Среда"
+    DayOfWeek.THURSDAY -> "Четверг"
+    DayOfWeek.FRIDAY -> "Пятница"
+    DayOfWeek.SATURDAY -> "Суббота"
+    DayOfWeek.SUNDAY -> "Воскресенье"
 }
 
 private fun LocalTime.display(): String = "%02d:%02d".format(hour, minute)
 
 class NextLessonWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val schedule = ScheduleStore.load(context)
+        val state = computeState(schedule)
         provideContent {
-            val state = computeState()
             val bg = ColorProvider(Color(0xFF181A22))
             val blue = ColorProvider(Color(0xFF4BAAFF))
             val white = ColorProvider(Color.White)
@@ -149,8 +124,8 @@ class NextLessonWidget : GlanceAppWidget() {
                 if (lesson != null) {
                     Text(
                         text = buildString {
-                            append("${state.number ?: 1}-Й УРОК · ${lesson.start.display()}–${lesson.end.display()}")
-                            state.nextDayLabel?.let { append(" · $it") }
+                            append("${state.number ?: 1}-Й УРОК · ${state.nextDay?.fullName()}")
+                            append(" · ${lesson.start.display()}–${lesson.end.display()}")
                         },
                         modifier = GlanceModifier
                             .background(ColorProvider(Color(0xFF252F43)))
@@ -165,20 +140,22 @@ class NextLessonWidget : GlanceAppWidget() {
                         maxLines = 2
                     )
                     Spacer(GlanceModifier.height(12.dp))
-                    Row(
-                        modifier = GlanceModifier
-                            .fillMaxWidth()
-                            .background(ColorProvider(Color(0xFF292C36)))
-                            .cornerRadius(13.dp)
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                    ) {
-                        Text("➤", style = TextStyle(color = blue, fontSize = 17.sp, fontWeight = FontWeight.Bold))
-                        Spacer(GlanceModifier.width(9.dp))
-                        Text(
-                            text = "Кабинет ${lesson.room}",
-                            style = TextStyle(color = white, fontSize = 15.sp, fontWeight = FontWeight.Medium),
-                            maxLines = 1
-                        )
+                    if (lesson.room.isNotBlank()) {
+                        Row(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .background(ColorProvider(Color(0xFF292C36)))
+                                .cornerRadius(13.dp)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text("➤", style = TextStyle(color = blue, fontSize = 17.sp, fontWeight = FontWeight.Bold))
+                            Spacer(GlanceModifier.width(9.dp))
+                            Text(
+                                text = "Кабинет ${lesson.room}",
+                                style = TextStyle(color = white, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                                maxLines = 1
+                            )
+                        }
                     }
                     Spacer(GlanceModifier.height(8.dp))
                     state.minutesUntil?.let {
@@ -214,6 +191,12 @@ class NextLessonReceiver : GlanceAppWidgetReceiver() {
             "next_lesson_widget_updates",
             ExistingPeriodicWorkPolicy.UPDATE,
             request
+        )
+        val initialRefresh = androidx.work.OneTimeWorkRequestBuilder<NextLessonWorker>().build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "next_lesson_widget_refresh",
+            androidx.work.ExistingWorkPolicy.REPLACE,
+            initialRefresh
         )
     }
 
