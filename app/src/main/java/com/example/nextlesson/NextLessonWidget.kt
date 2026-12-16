@@ -174,7 +174,10 @@ class NextLessonWidget : GlanceAppWidget() {
                     }
                 } else {
                     Spacer(GlanceModifier.height(18.dp))
-                    Text("Уроков нет 🎉", style = TextStyle(color = white, fontSize = 21.sp, fontWeight = FontWeight.Bold))
+                    Text(
+                        text = "Расписание пусто",
+                        style = TextStyle(color = white, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    )
                 }
             }
         }

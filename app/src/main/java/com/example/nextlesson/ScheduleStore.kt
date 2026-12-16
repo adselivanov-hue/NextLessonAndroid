@@ -1,12 +1,15 @@
 package com.example.nextlesson
 
 import android.content.Context
+import android.util.Log
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.time.DayOfWeek
+import java.time.DateTimeException
 import java.time.LocalTime
 
 data class Lesson(
@@ -25,12 +28,28 @@ object ScheduleStore {
     fun load(context: Context): Map<DayOfWeek, List<Lesson>> {
         val preferences = context.applicationContext
             .getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-        val saved = preferences.getString(SCHEDULE_KEY, null)
+        val saved = try {
+            preferences.getString(SCHEDULE_KEY, null)
+        } catch (exception: ClassCastException) {
+            Log.w(TAG, "Saved schedule has an unexpected value type; resetting it", exception)
+            return resetToEmpty(preferences)
+        }
         if (saved == null) {
             return defaultSchedule().also { persist(preferences, it) }
         }
 
-        return decode(JSONArray(saved))
+        return try {
+            decode(JSONArray(saved))
+        } catch (exception: JSONException) {
+            Log.w(TAG, "Saved schedule is invalid; resetting it", exception)
+            resetToEmpty(preferences)
+        } catch (exception: IllegalArgumentException) {
+            Log.w(TAG, "Saved schedule contains an unknown day; resetting it", exception)
+            resetToEmpty(preferences)
+        } catch (exception: DateTimeException) {
+            Log.w(TAG, "Saved schedule contains an invalid time; resetting it", exception)
+            resetToEmpty(preferences)
+        }
     }
 
     fun save(context: Context, schedule: Map<DayOfWeek, List<Lesson>>) {
@@ -89,6 +108,13 @@ object ScheduleStore {
         }
         return schedule
     }
+
+    private fun resetToEmpty(
+        preferences: android.content.SharedPreferences
+    ): Map<DayOfWeek, List<Lesson>> =
+        DayOfWeek.entries.associateWith { emptyList() }.also { persist(preferences, it) }
+
+    private const val TAG = "ScheduleStore"
 
     private fun defaultSchedule(): Map<DayOfWeek, List<Lesson>> {
         fun lesson(id: String, subject: String, room: String, start: String, end: String) =
