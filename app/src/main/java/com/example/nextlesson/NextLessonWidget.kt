@@ -1,9 +1,9 @@
 package com.example.nextlesson
 
 import android.content.Context
+import android.util.Log
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.GlanceTheme
 import androidx.glance.background
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.GlanceAppWidget
@@ -216,7 +216,12 @@ class NextLessonWorker(
     override suspend fun doWork(): Result = try {
         NextLessonWidget().updateAll(applicationContext)
         Result.success()
-    } catch (_: Exception) {
+    } catch (exception: Exception) {
+        Log.e(TAG, "Failed to update next lesson widget", exception)
         Result.retry()
+    }
+
+    private companion object {
+        const val TAG = "NextLessonWorker"
     }
 }
