@@ -112,7 +112,7 @@ object ScheduleStore {
     private fun resetToEmpty(
         preferences: android.content.SharedPreferences
     ): Map<DayOfWeek, List<Lesson>> =
-        DayOfWeek.entries.associateWith { emptyList() }.also { persist(preferences, it) }
+        DayOfWeek.entries.associateWith { emptyList<Lesson>() }.also { persist(preferences, it) }
 
     private const val TAG = "ScheduleStore"
 
